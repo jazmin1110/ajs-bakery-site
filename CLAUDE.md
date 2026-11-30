@@ -38,6 +38,8 @@ Single source of truth for the numbers. The database is the enforcer and the sto
 | Fulfillment | Pickup, or customer-booked delivery, on Sundays 3–6pm |
 | Payment | GCash, customer submits a reference number |
 | Unpaid orders | Expire after 24 hours (slot is released) |
+| **Ordering pause** | `site_settings.orders_open_at` = first day website orders are accepted (Manila date `YYYY-MM-DD`; blank = open). Set to **2026-12-15** on Nov 30 (migration 030): first bake Sunday Dec 20. While paused, `next_order_sunday()` counts from that day, a trigger on `orders` refuses `source = 'website'` inserts (admin-added orders still work), and the pages show "Orders open ..." and hide the Add / Build buttons and the cart (`ordersOpening` / `markOrdersClosed` in `js/ui.js`, `.orders-closed` in the CSS). It switches itself off when the day arrives |
+| **Launch menu (Nov 30)** | Only Chimp Chips and Coco Loco are on sale. Bueno Mucho is `hidden` until 2027 (Menu page > Hidden), and its half Kinder Bueno is now a **topper**, not a center |
 
 **Singles vs boxes:** an order can hold boxes, loose single cookies, or both. A box is cheaper per cookie than singles (that is the point of boxes), so the cart nudges people toward a box when singles would cost more. `flavors.single_price` is the single price (null = not sold as a single). The old `flavors.price` column is unused legacy; ignore it.
 
