@@ -59,7 +59,7 @@ export const CONFIG = {
     "kinder-bueno": {
       emoji: "🥜",
       image: "assets/flavors/bueno-mucho.jpg",
-      description: "Half a Kinder Bueno hidden inside. Wafer crunch, hazelnut cream, all of it.",
+      description: "Topped with half a Kinder Bueno. Wafer crunch, hazelnut cream, all of it.",
     },
     // Launched in migration 023 with no photo yet: the emoji shows until a photo_url is set
     "nutella":      { emoji: "🌰", description: "" },

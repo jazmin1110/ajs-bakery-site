@@ -40,8 +40,8 @@ where slug in ('coco-loco', 'double-choc');
 
 -- Bueno Mucho
 update public.flavors set
-  short_description = $c$Half a Kinder Bueno hidden inside. Wafer crunch, hazelnut cream, all of it.$c$,
-  long_description  = $c$The fun one. Brown butter dough loaded with chopped Kinder Maxi chocolate, wrapped around half a Kinder Bueno bar. Bite in and you hit wafer crunch and hazelnut cream. It's a big one at about 70g, and the wafer goes soft after a few days, so eat it within 2-3 days.$c$,
+  short_description = $c$Topped with half a Kinder Bueno. Wafer crunch, hazelnut cream, all of it.$c$,
+  long_description  = $c$The fun one. Brown butter dough loaded with chopped Kinder Maxi chocolate, topped with half a Kinder Bueno bar. Bite in and you hit wafer crunch and hazelnut cream. It's a big one at about 70g, and the wafer goes soft after a few days, so eat it within 2-3 days.$c$,
   taste_notes       = array[$c$Kinder Maxi chocolate$c$, $c$Hazelnut cream$c$, $c$Wafer crunch$c$]::text[],
   ingredients       = $c$Kinder Bueno (milk chocolate, sugar, palm oil, wheat flour, hazelnuts, milk powder, soy lecithin), all-purpose wheat flour, Kinder Maxi milk chocolate (sugar, milk powder, cocoa butter, cocoa mass, palm oil, soy lecithin), brown butter (unsalted butter), dark brown sugar, sugar, eggs, vanilla extract, baking soda, salt.$c$,
   contains          = array[$c$Wheat (gluten)$c$, $c$Milk$c$, $c$Egg$c$, $c$Soy$c$, $c$Hazelnuts$c$]::text[],
@@ -122,7 +122,7 @@ do $todo$ begin
   raise notice '%', $c$BUENO MUCHO:$c$;
   raise notice '%', $c$  [ ] Same Anchor check as Chimp Chips.$c$;
   raise notice '%', $c$  [ ] Read the Kinder Maxi pack (I used Ferrero's label: 566 kcal, 35g fat, 53.5g carbs, 53.3g sugars, 8.7g protein per 100g) and the Kinder Bueno pack (572 kcal, 37.3g fat, 49.5g carbs, 41.2g sugars, 8.6g protein per 100g). Update if your PH packs differ.$c$;
-  raise notice '%', $c$  [ ] Confirm the center piece weighs about 10.75g (half of a 21.5g bar) and weigh 5 baked cookies. Dough is 60g plus the center, so roughly 71g before baking loss.$c$;
+  raise notice '%', $c$  [ ] Confirm the topper piece weighs about 10.75g (half of a 21.5g bar) and weigh 5 finished cookies. Dough is 60g plus the topper, so roughly 71g before baking loss.$c$;
   raise notice '%', $c$  [ ] Confirm the shelf life of 2-3 days (the wafer goes soft first) by testing Day 1, 2, 3 and 4 on a batch you keep.$c$;
   raise notice '%', $c$BANANA BREAD:$c$;
   raise notice '%', $c$  [ ] ROUGH PLACEHOLDER from the RD1 draft recipe, before the first test bake. Replace everything with final values after testing.$c$;
