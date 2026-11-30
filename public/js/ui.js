@@ -115,6 +115,46 @@ export function renderWeek(list, ordering) {
   }
 }
 
+// ---- "Orders open on <date>" (site_settings.orders_open_at) --------------------------
+// The owner can pause website ordering until a day, e.g. '2026-12-15' (a Manila date; blank = open).
+// The DATABASE is what refuses orders before then (migration 030). These helpers only make the
+// pages say so and hide the order buttons, so nobody builds a cart they can't check out.
+
+// null when ordering is open; { iso: "2026-12-15", label: "Tuesday, Dec 15" } while it's still closed.
+export function ordersOpening(settings) {
+  const iso = ((settings && settings.orders_open_at) || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const opensAt = new Date(iso + "T00:00:00+08:00");   // midnight in Manila (always UTC+8, no daylight saving)
+  if (Date.now() >= opensAt.getTime()) return null;    // the day has arrived: open as normal
+  return { iso, label: formatSunday(iso) };            // formatSunday just formats a date: "Tuesday, Dec 15"
+}
+
+// The banner while we're closed. `ordering` (optional) is the first Sunday people will be able to order for.
+export function renderOpeningBanner(el, opening, ordering, { compact = false } = {}) {
+  const lead = `Orders open <strong>${esc(opening.label)}</strong>`;
+  const small = ordering ? `First bake ${esc(ordering.label)} · order by ${esc(ordering.cutoffLong)}` : "";
+  el.innerHTML = compact || !small ? lead : `${lead}<small>${small}</small>`;
+}
+
+// Tag the page as closed. The ".orders-closed" rules in css/styles.css hide the Add buttons,
+// the "Build this box" buttons and the cart, and leave the menu to browse.
+export function markOrdersClosed() {
+  document.documentElement.classList.add("orders-closed");
+}
+
+// A card for the pages that only make sense when ordering is open (box builder, checkout).
+// It goes first in the container; the CSS hides everything else in there while closed.
+export function renderOpeningSoon(container, opening) {
+  if (container.querySelector(".closed-card")) return;   // already showing
+  container.insertAdjacentHTML("afterbegin", `
+    <div class="closed-card">
+      <h3>Orders open ${esc(opening.label)}</h3>
+      <p>We're not taking orders just yet. Have a look at the menu, and follow us on Instagram so you don't miss it.</p>
+      <a class="btn" href="index.html#menu">See the menu</a>
+      <a class="btn btn-ghost" href="${esc(CONFIG.instagramUrl)}" target="_blank" rel="noopener">${esc(CONFIG.instagramHandle)}</a>
+    </div>`);
+}
+
 // Shown when we can't reach the database: ordering by Instagram DM is the fallback
 export function renderBannerError(el) {
   el.innerHTML = `Ordering is closed right now<small>DM us on Instagram ${esc(CONFIG.instagramHandle)} to order</small>`;

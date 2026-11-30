@@ -1802,3 +1802,17 @@ body.admin .o-main + .o-meta { margin-top: 0.6rem; }   /* breathing room under t
 /* 12 cookies overlap a little more so the pile stays on one line on a phone */
 .box-pile[data-count="12"] img { margin-left: -14px; }
 .box-pile[data-count="12"] { padding-left: 14px; }
+
+/* ---- Orders paused until an opening day (site_settings.orders_open_at; js/ui.js markOrdersClosed) ----
+   The menu stays up to browse, but nothing can be added: the Add pills, "Build this box" buttons,
+   the cart and the detail sheet's Add button are hidden. The database refuses the orders anyway. */
+.orders-closed .fi-add,
+.orders-closed [data-box-cta],
+.orders-closed [data-sheet-add],
+.orders-closed .cart-bar,
+.orders-closed .cart-btn,
+.orders-closed .builder-bar { display: none !important; }
+/* The box builder and checkout show only the "Orders open ..." card */
+.orders-closed #builder > :not(.closed-card),
+.orders-closed #checkout > :not(.closed-card) { display: none !important; }
+.orders-closed .closed-card .btn { margin: 0.3rem 0.2rem 0; }

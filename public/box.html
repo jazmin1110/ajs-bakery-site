@@ -61,7 +61,7 @@
   <script type="module">
     import { CONFIG } from "./js/config.js";
     import { fetchMenu, fetchSundayInfo, fetchAvailability, fetchSiteSettings } from "./js/supabase.js";
-    import { orderingSunday, renderBanner, renderBannerError, renderClosed, flavorPhoto, stockLabel, peso, esc, boxSavings, trackBarHeight } from "./js/ui.js";
+    import { orderingSunday, renderBanner, renderBannerError, renderClosed, ordersOpening, renderOpeningBanner, renderOpeningSoon, markOrdersClosed, flavorPhoto, stockLabel, peso, esc, boxSavings, trackBarHeight } from "./js/ui.js";
     import * as cart from "./js/cart.js";
     import { initCartUI, openCart } from "./js/cart-ui.js";
     import { initFlavorSheet } from "./js/flavor-sheet.js";
@@ -69,11 +69,21 @@
     initCartUI({ showBar: false });   // the builder has its own sticky bar; the header cart button still opens the cart
     const root = document.getElementById("builder");
 
+    // Site settings, loaded once: the allergen notes for the sheet, and the "orders open on" date
+    const settingsLoad = fetchSiteSettings().catch((err) => { console.error(err); return {}; });
+
     // Banner loads on its own; the builder doesn't depend on it
-    fetchSundayInfo()
-      .then((info) => {
+    Promise.all([fetchSundayInfo(), settingsLoad])
+      .then(([info, settings]) => {
         const ordering = orderingSunday(info);
-        renderBanner(document.getElementById("order-banner"), ordering, { compact: true });
+        const opening = ordersOpening(settings);   // paused until a day? say so, and show a card instead of the builder
+        if (opening) {
+          markOrdersClosed();
+          renderOpeningBanner(document.getElementById("order-banner"), opening, ordering, { compact: true });
+          renderOpeningSoon(root, opening);
+        } else {
+          renderBanner(document.getElementById("order-banner"), ordering, { compact: true });
+        }
         cart.rememberSunday(ordering.date);   // so checkout can warn if the Sunday changes later
       })
       .catch((err) => { console.error(err); renderBannerError(document.getElementById("order-banner")); });
@@ -83,7 +93,7 @@
       const [{ flavors, boxes }, stock, settings] = await Promise.all([
         fetchMenu(),
         fetchAvailability().catch((err) => { console.error(err); return null; }),
-        fetchSiteSettings().catch((err) => { console.error(err); return {}; }),   // optional: the sheet leaves the notes out if this fails
+        settingsLoad,   // optional: the sheet leaves the notes out if this fails
       ]);
       cart.syncWithMenu({ flavors, boxes });   // keep the cart's names/prices in line with today's menu
       // Only sizes in the boxes table (active ones) can be built. Anything else, including an old

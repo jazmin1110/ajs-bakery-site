@@ -112,8 +112,8 @@
 
   <script type="module">
     import { CONFIG } from "./js/config.js";
-    import { fetchSundayInfo, fetchMenu, fetchAvailability, placeOrder } from "./js/supabase.js";
-    import { orderingSunday, formatSunday, peso, esc } from "./js/ui.js";
+    import { fetchSundayInfo, fetchMenu, fetchAvailability, fetchSiteSettings, placeOrder } from "./js/supabase.js";
+    import { orderingSunday, formatSunday, peso, esc, ordersOpening, renderOpeningSoon, markOrdersClosed } from "./js/ui.js";
     import * as cart from "./js/cart.js";
     import { initCartUI, hintHtml, deliveryNudgeHtml } from "./js/cart-ui.js";
 
@@ -304,6 +304,15 @@
     // How many of each flavor are left, so we can warn BEFORE the order is placed
     fetchAvailability()
       .then((stock) => { availability = stock.bySlug; renderSummary(); })
+      .catch((err) => console.error(err));
+
+    // Paused until an opening day (site_settings.orders_open_at)? Show a card instead of a form the
+    // database would refuse anyway. If this check fails the form stays, and the database still says no.
+    fetchSiteSettings()
+      .then((settings) => {
+        const opening = ordersOpening(settings);
+        if (opening) { markOrdersClosed(); renderOpeningSoon(document.getElementById("checkout"), opening); }
+      })
       .catch((err) => console.error(err));
 
     // Load the Sunday date, then draw. The page works even if this fails.

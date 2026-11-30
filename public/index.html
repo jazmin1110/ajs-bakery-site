@@ -65,8 +65,8 @@
     <section class="hero">
       <div class="container">
         <h1>Brown butter cookies, baked every Sunday.</h1>
-        <!-- A big tilted Bueno Mucho sticker beside the headline (decorative: the menu below names it) -->
-        <img class="hero-sticker" src="assets/stickers/bueno-mucho-sticker-480.webp" srcset="assets/stickers/bueno-mucho-sticker-240.webp 240w, assets/stickers/bueno-mucho-sticker-480.webp 480w" sizes="(min-width: 700px) 280px, 190px" width="480" height="470" alt="">
+        <!-- A big tilted Chimp Chips sticker beside the headline (decorative: the menu below names it) -->
+        <img class="hero-sticker" src="assets/stickers/chimp-chips-sticker-480.webp" srcset="assets/stickers/chimp-chips-sticker-240.webp 240w, assets/stickers/chimp-chips-sticker-480.webp 480w" sizes="(min-width: 700px) 280px, 190px" width="480" height="470" alt="">
         <p data-config="tagline"></p>
         <div class="hero-actions">
           <a class="btn" href="#menu">See the menu</a>
@@ -174,7 +174,7 @@
     import { CONFIG } from "./js/config.js";
     import { fetchMenu, fetchSundayInfo, fetchAvailability, fetchSiteSettings } from "./js/supabase.js";
     import {
-      orderingSunday, renderBanner, renderBannerError,
+      orderingSunday, renderBanner, renderBannerError, ordersOpening, renderOpeningBanner, markOrdersClosed,
       renderMenu, renderBoxes, renderConfigText, renderClosed, stockLabel, clampDescriptions, renderComingSoon,
       renderWeek, boxSavings, peso,
     } from "./js/ui.js";
@@ -319,11 +319,21 @@
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => clampDescriptions(grid));
     }
 
+    // The site-wide settings (allergen notes, and the "orders open on" date). Loaded once, used twice below.
+    // Optional: if it fails the page behaves as if ordering is open (the database still enforces the date).
+    const settingsLoad = fetchSiteSettings().catch((err) => { console.error(err); return {}; });
+
     // Banner, menu and boxes load separately so one failing doesn't hide the others
-    fetchSundayInfo()
-      .then((info) => {
+    Promise.all([fetchSundayInfo(), settingsLoad])
+      .then(([info, settings]) => {
         const ordering = orderingSunday(info);
-        renderBanner(document.getElementById("order-banner"), ordering);
+        const opening = ordersOpening(settings);   // null = open; otherwise we're paused until that day
+        if (opening) {
+          markOrdersClosed();                       // hides the Add / Build buttons and the cart (css: .orders-closed)
+          renderOpeningBanner(document.getElementById("order-banner"), opening, ordering);
+        } else {
+          renderBanner(document.getElementById("order-banner"), ordering);
+        }
         renderWeek(document.getElementById("week"), ordering);   // dates on the Mon-Sun strip
         cart.rememberSunday(ordering.date);   // so checkout can warn if the Sunday changes later
       })
@@ -333,7 +343,7 @@
     Promise.all([
       fetchMenu(),
       fetchAvailability().catch((err) => { console.error(err); return null; }),
-      fetchSiteSettings().catch((err) => { console.error(err); return {}; }),     // optional: the sheet leaves the notes out if this fails
+      settingsLoad,     // optional: the sheet leaves the notes out if this fails
     ])
       .then(([{ flavors, boxes }, stock, settings]) => {
         availability = stock ? stock.bySlug : null;
