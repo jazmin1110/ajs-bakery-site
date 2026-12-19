@@ -138,14 +138,27 @@
     }
 
     // ---- Drawing ------------------------------------------------------------------------
+    // Boxes that are exactly alike (size, cookies, gift note) are shown once with "13 ×",
+    // so a 40-box bulk order is a few lines, not 40.
+    function groupBoxes(boxes) {
+      const groups = [];
+      for (const b of boxes) {
+        const key = JSON.stringify([b.size, b.gift_note || "", b.items.map((i) => [i.slug, i.qty])]);
+        const last = groups[groups.length - 1];
+        if (last && last.key === key) last.count += 1; else groups.push({ key, count: 1, box: b });
+      }
+      return groups;
+    }
     function boxesHtml(o) {
-      return o.boxes.map((b) => `
+      return groupBoxes(o.boxes).map(({ count, box: b }) => `
         <div class="o-box">
-          <strong>Box ${b.position}: box of ${b.size}</strong>
+          <strong>${count > 1 ? `${count} × box of ${b.size}` : `Box ${b.position}: box of ${b.size}`}${count > 1 ? " <span class=\"o-small\">(each)</span>" : ""}</strong>
           <div>${b.items.map((i) => `${i.qty} × ${esc(i.name)}`).join("<br>")}</div>
           ${b.gift_note ? `<div class="o-note">🎁 ${esc(b.gift_note)}</div>` : ""}
         </div>`).join("");
     }
+
+    const cookieCount = (o) => o.boxes.reduce((n, b) => n + b.size, 0) + (o.singles || []).reduce((n, x) => n + x.qty, 0);
 
     // Loose single cookies (not in a box): "Single cookies (3): 2 × Chimp Chips ..."
     const singlesCount = (o) => (o.singles || []).reduce((n, s) => n + s.qty, 0);
@@ -200,6 +213,7 @@
         <p class="o-who"><strong>${esc(o.name)}</strong>
           ${ig ? ` · <a href="https://instagram.com/${encodeURIComponent(ig)}" target="_blank" rel="noopener">@${esc(ig)}</a>` : ""}
           ${o.phone ? ` · <a href="tel:${esc(phoneDigits)}">${esc(o.phone)}</a>` : ""}</p>
+        ${o.bulk ? `<p class="o-meta o-small"><span class="tag tag-info">Bulk order</span> ${cookieCount(o)} cookies${o.custom_price ? " · custom price" : ""} · doesn't use up the weekly cap</p>` : ""}
         ${o.source && o.source !== "website" ? `<p class="o-meta o-small">${esc(SOURCE_LABEL[o.source] || o.source)} order${o.payment_method ? ` · ${o.status === "paid" ? "paid by" : "paying by"} ${esc(METHOD_LABEL[o.payment_method])}` : ""}</p>` : ""}
         ${st === "check" ? `<div class="o-main no-print">${main}</div>` /* checking a payment doesn't need the box contents, so the button comes first */ : ""}
         <p class="o-meta">${o.fulfillment === "delivery"
@@ -324,7 +338,7 @@
     // How many of each flavor can still be sold for this Sunday, so you can answer a DM without
     // opening another page. Same count as the website: paid + unpaid-not-expired orders hold cookies.
     function leftFor(list) {
-      const per = summarize(list, flavors).perFlavor;
+      const per = summarize(list.filter((o) => !o.bulk), flavors).perFlavor;   // bulk orders don't use up the cap
       return flavors.filter((f) => !f.hidden).map((f) => ({ slug: f.slug, name: f.name, left: (f.weekly_cap ?? 0) - per[f.slug].paid - per[f.slug].pending }));
     }
     function leftLine() {
@@ -366,18 +380,24 @@
     // ---- Add an order yourself, or edit one ---------------------------------------------------
     // Add: for orders that come in by Instagram, Messenger or in person. The database prices it and
     // checks the 15-per-flavor cap exactly like a website order (admin_create_order).
+    // Bulk / custom order (tick box, migration 031): boxes get a "how many like this" count, an
+    // optional custom total, past Sundays, and the cap is skipped (the Bake plan still counts it).
     // Edit: the same form filled in with an existing order (admin_update_order). Its cookies are
     // only re-priced if you change them.
     let menu = null;                         // { flavors, boxes } loaded the first time the form opens
-    let draftBoxes = [];                     // [{ size, qty: {slug: n}, gift_note, price }]
+    let draftBoxes = [];                     // [{ size, qty: {slug: n}, gift_note, price, count }] count = how many boxes like this
+    let bulk = false;                        // bulk / custom order: many boxes, own price, no weekly cap
     let editing = null;                      // the order being edited, or null when adding
 
-    // An order's cookies as plain lists, so "did the cookies change?" is a simple comparison
-    const orderBoxesOf = (o) => o.boxes.map((b) => ({ size: b.size, gift_note: b.gift_note || "", price: Number(b.price),
-      qty: Object.fromEntries(b.items.map((i) => [i.slug, i.qty])) }));
+    // An order's cookies as plain lists, so "did the cookies change?" is a simple comparison.
+    // Boxes that are alike come in as one line with a count.
+    const orderBoxesOf = (o) => groupBoxes(o.boxes).map(({ count, box: b }) => ({ size: b.size, gift_note: b.gift_note || "",
+      price: Number(b.price), count, qty: Object.fromEntries(b.items.map((i) => [i.slug, i.qty])) }));
+    // One entry per real box (a line "×13" becomes 13 boxes)
+    const expandBoxes = (list) => list.flatMap((b) => Array.from({ length: Math.max(1, b.count || 1) }, () => b));
     function itemsKey(boxes, singles) {
       const sortQ = (q) => Object.entries(q).filter(([, n]) => n > 0).sort();
-      return JSON.stringify([boxes.map((b) => [b.size, (b.gift_note || "").trim(), sortQ(b.qty)]), sortQ(singles)]);
+      return JSON.stringify([expandBoxes(boxes).map((b) => [b.size, (b.gift_note || "").trim(), sortQ(b.qty)]), sortQ(singles)]);
     }
     function cookiesOf(o) {                  // {slug: n} across boxes and singles
       const per = {};
@@ -411,6 +431,7 @@
         } catch (err) { el.innerHTML = ""; el.hidden = true; return showMessage(err.message); }
       }
       editing = order;
+      bulk = !!order?.bulk;
       draftBoxes = order ? orderBoxesOf(order) : [];
       el.innerHTML = addFormHtml(); el.hidden = false;
       if (order) for (const x of order.singles || []) {      // fill in its single cookies
@@ -433,13 +454,15 @@
     function boxBlock(b, i) {
       const n = boxCount(b);
       return `<div class="ao-box" data-box="${i}">
-        <div class="ops-head"><strong>Box ${i + 1}</strong>
+        <div class="ops-head"><strong>${bulk ? `Box type ${i + 1}` : `Box ${i + 1}`}</strong>
           <select data-box-size aria-label="Box size">${menu.boxes.map((x) => `<option value="${x.size}"${x.size === b.size ? " selected" : ""}>Box of ${x.size} (${peso(x.price)})</option>`).join("")}
             ${menu.boxes.some((x) => x.size === b.size) ? "" : `<option value="${b.size}" selected>Box of ${b.size} (no longer sold)</option>`}</select>
           <button type="button" class="link-btn" data-box-remove>Remove</button></div>
         ${formFlavors().map((f) => `<div class="ao-qty"><span>${esc(f.name)}${flavorTag(f)}${Number(f.surcharge) ? ` <span class="o-small">+${peso(Number(f.surcharge))} each</span>` : ""}</span>
           ${qtyStepper(`data-box-qty="${esc(f.slug)}"`, b.qty[f.slug] || 0, b.size, `${f.name} in box ${i + 1}`)}</div>`).join("")}
         <p class="o-small ${n === b.size ? "" : "ao-warn"}" data-box-count>${n} of ${b.size} picked${n === b.size ? " ✓" : ""}</p>
+        ${bulk ? `<div class="ao-qty"><span><strong>How many boxes like this</strong></span>
+          ${qtyStepper(`data-box-times`, b.count || 1, 300, `boxes like box ${i + 1}`)}</div>` : ""}
         <div class="ops-field"><label>Gift note (optional)</label><input data-box-note maxlength="500" value="${esc(b.gift_note || "")}"></div>
       </div>`;
     }
@@ -452,19 +475,27 @@
         const q = Math.max(0, Math.floor(Number(i.value) || 0));
         total += q * Number(bySlug[i.dataset.single].single_price); cookies += q;
       });
-      for (const b of draftBoxes) {
+      for (const b of expandBoxes(draftBoxes)) {
         total += Number(menu.boxes.find((x) => x.size === b.size)?.price ?? b.price ?? 0);   // retired size: its old price
         for (const [slug, q] of Object.entries(b.qty)) { total += q * Number(bySlug[slug]?.surcharge || 0); cookies += q; }
       }
-      return { total, cookies };
+      const custom = customTotalOf(form);
+      return { total: custom ?? total, website: total, cookies, custom };
     }
 
     // Cookies of each flavor in the form right now (singles + every box)
     function draftCookies(form) {
       const per = {};
       form.querySelectorAll("[data-single]").forEach((i) => { per[i.dataset.single] = (per[i.dataset.single] || 0) + Math.max(0, Math.floor(Number(i.value) || 0)); });
-      for (const b of draftBoxes) for (const [slug, q] of Object.entries(b.qty)) per[slug] = (per[slug] || 0) + q;
+      for (const b of expandBoxes(draftBoxes)) for (const [slug, q] of Object.entries(b.qty)) per[slug] = (per[slug] || 0) + q;
       return per;
+    }
+
+    // The custom total typed in a bulk order, or null (= website prices)
+    function customTotalOf(form) {
+      if (!bulk || !form.custom) return null;
+      const t = form.custom.value.replace(/[^\d.]/g, "");
+      return t === "" ? null : Number(t);
     }
 
     // Orders for the Sunday picked IN THE FORM (it can differ from the page's Sunday), for the "left after this order" line
@@ -478,12 +509,17 @@
     // Bottom of the form: the running total, and what would be left of each flavor after this order
     async function updateDraft() {
       const form = $("ao-form"); if (!form) return;
-      const { total, cookies } = draftTotal(form);
+      const { total, website, cookies, custom } = draftTotal(form);
       const want = draftCookies(form);
       const d = form.sunday.value;
+      const nBoxes = expandBoxes(draftBoxes).length;
       form.querySelector("[data-ao-total]").innerHTML = cookies
-        ? `<strong>${peso(total)}</strong> · ${cookies} cookie${cookies === 1 ? "" : "s"}`
+        ? `<strong>${peso(total)}</strong> · ${cookies} cookie${cookies === 1 ? "" : "s"}${nBoxes ? ` in ${nBoxes} box${nBoxes === 1 ? "" : "es"}` : ""}${custom != null ? ` <span class="o-small">(website price ${peso(website)})</span>` : ""}`
         : `Nothing added yet`;
+      if (bulk) {                                       // bulk orders don't touch the 15-per-flavor cap
+        form.querySelector("[data-ao-left]").textContent = "Bulk order: doesn't use up the weekly cap. The Bake plan still counts these cookies.";
+        return;
+      }
       let list;
       try { list = await ordersFor(d); } catch { return; }
       if ($("ao-form") !== form || form.sunday.value !== d) return;   // form closed or Sunday changed meanwhile
@@ -500,15 +536,14 @@
       const o = editing;
       const v = (x) => esc(x || "");
       const on = o ? o.sunday_date : sunday;
-      const sundays = [...sel.options].filter((op) => op.value).map((op) => [op.value, op.textContent]);
-      if (!sundays.some(([d]) => d === on)) sundays.unshift([on, formatSunday(on)]);   // an order on a Sunday outside the picker
       return `<form class="ops-form" id="ao-form" novalidate>
         <div class="ops-head wide"><h2 style="margin:0">${o ? `Edit ${esc(o.ref_code)}` : "Add an order"}</h2><button type="button" class="link-btn" data-ao-close>Close</button></div>
         <p class="t-sub wide" style="margin:0">${o
           ? "Fix the details, move it to another Sunday, or change the cookies. Changed cookies are priced again and checked against the cap."
           : "For orders from Instagram, Messenger or in person. Prices and the weekly cap work like the website."}</p>
-        <div class="ops-field"><label>For Sunday</label><select name="sunday">${sundays.map(([d, label]) =>
-          `<option value="${d}"${d === on ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></div>
+        ${o ? (o.bulk ? `<p class="wide o-small"><span class="tag tag-info">Bulk order</span> As many boxes as you need, your own price, doesn't use up the weekly cap.</p>` : "")
+          : `<label class="choice wide"><input type="checkbox" name="bulk"${bulk ? " checked" : ""}> <span><strong>Bulk / custom order</strong>: lots of boxes, your own price if you like, can go on a past Sunday, and it doesn't use up the weekly 15 per flavor</span></label>`}
+        <div class="ops-field"><label>For Sunday</label><select name="sunday">${sundayOptions(on)}</select></div>
         ${o ? "" : `<div class="ops-field"><label>Came from</label><select name="source">
           <option value="instagram">Instagram</option><option value="messenger">Messenger</option>
           <option value="walk_in">Walk-in</option><option value="other">Other</option></select></div>`}
@@ -537,12 +572,26 @@
           <option value="gcash">GCash</option><option value="bank">Bank transfer</option><option value="cash">Cash</option><option value="other">Other</option></select></div>
         <div class="ops-field" data-ao-ref><label>GCash ref (optional)</label><input name="gcash" inputmode="numeric" maxlength="15"></div>
         <div class="ops-field wide"><label>Note for yourself (optional)</label><input name="note" maxlength="500"></div>`}
+        <div class="ops-field" data-ao-custom ${bulk ? "" : "hidden"}><label>Custom total, ₱ (optional)</label>
+          <input name="custom" inputmode="decimal" maxlength="10" placeholder="Website prices" value="${o?.custom_price ? Number(o.total) : ""}"></div>
         <div class="wide ao-total">
           <p class="ao-total-line">Total: <span data-ao-total></span>${o ? ` <span class="o-small">(was ${peso(Number(o.total))})</span>` : ""}</p>
           <p class="o-small" data-ao-left></p>
           <button type="submit" class="btn btn-block">${o ? "Save changes" : "Save order"}</button>
         </div>
       </form>`;
+    }
+
+    // Sundays to pick from: the page's list, plus (bulk orders only) the last 8 Sundays, to record an order after the fact
+    function sundayOptions(on) {
+      const sundays = [...$("sunday").options].filter((op) => op.value).map((op) => [op.value, op.textContent]);
+      if (bulk) {
+        const now = currentSunday();
+        for (let w = 1; w <= 8; w++) { const d = addDays(now, -7 * w); if (!sundays.some(([x]) => x === d)) sundays.push([d, formatSunday(d)]); }
+        sundays.sort(([a], [b]) => (a < b ? 1 : -1));
+      }
+      if (!sundays.some(([d]) => d === on)) sundays.unshift([on, formatSunday(on)]);   // an order on a Sunday outside the picker
+      return sundays.map(([d, label]) => `<option value="${d}"${d === on ? " selected" : ""}>${esc(label)}</option>`).join("");
     }
 
     // Re-draw just the boxes part (keeps what's typed in the other fields)
@@ -560,12 +609,14 @@
     async function saveOrder(form, overCap = false) {
       const f = new FormData(form);
       const singles = [...form.querySelectorAll("[data-single]")].map((i) => ({ flavor_slug: i.dataset.single, qty: Math.floor(Number(i.value) || 0) })).filter((x) => x.qty > 0);
-      const boxes = draftBoxes.map((b) => ({ size: b.size, gift_note: (b.gift_note || "").trim() || null,
+      const boxes = expandBoxes(draftBoxes).map((b) => ({ size: b.size, gift_note: (b.gift_note || "").trim() || null,
         items: Object.entries(b.qty).filter(([, q]) => q > 0).map(([flavor_slug, qty]) => ({ flavor_slug, qty })) }));
+      const custom = customTotalOf(form);
+      if (custom != null && !(custom >= 0)) return showMessage("The custom total should be a number, like 15770.");
       const bad = draftBoxes.findIndex((b) => Object.values(b.qty).reduce((a, x) => a + x, 0) !== b.size);
       if (bad >= 0) return showMessage(`Box ${bad + 1} needs exactly ${draftBoxes[bad].size} cookies.`);
       if (!singles.length && !boxes.length) return showMessage(editing ? "An order needs at least one cookie. To drop it, cancel it instead." : "Add at least one cookie or box.");
-      if (editing) return saveEdit(form, f, boxes, singles, overCap);
+      if (editing) return saveEdit(form, f, boxes, singles, overCap, custom);
       const pay = f.get("payment");
       const btn = form.querySelector("button[type=submit]"); btn.disabled = true; showMessage("");
       try {
@@ -576,6 +627,7 @@
           p_payment_method: pay === "unpaid" ? null : f.get("method"),
           p_gcash_ref: pay === "paid" && f.get("method") === "gcash" ? f.get("gcash") : null,
           p_note: f.get("note"), p_allow_over_cap: overCap,
+          ...(bulk ? { p_bulk: true, p_custom_total: custom } : {}),   // only sent for bulk, so normal orders work as before
         });
         const row = Array.isArray(res) ? res[0] : res;
         $("add-order").hidden = true; $("add-order").innerHTML = "";
@@ -593,17 +645,20 @@
     }
 
     // Save an edit. Cookies are sent (and re-priced) only if they changed.
-    async function saveEdit(form, f, boxes, singles, overCap) {
+    async function saveEdit(form, f, boxes, singles, overCap, custom = null) {
       const o = editing;
       const singleQty = Object.fromEntries(singles.map((x) => [x.flavor_slug, x.qty]));
       const origSingles = Object.fromEntries((o.singles || []).map((x) => [x.slug, x.qty]));
-      const changed = itemsKey(draftBoxes, singleQty) !== itemsKey(orderBoxesOf(o), origSingles);
+      // A changed custom total also counts as a change: the cookies are sent again and priced with it
+      const changed = itemsKey(draftBoxes, singleQty) !== itemsKey(orderBoxesOf(o), origSingles)
+        || (o.bulk && custom !== (o.custom_price ? Number(o.total) : null));
       const btn = form.querySelector("button[type=submit]"); btn.disabled = true; showMessage("");
       try {
         const res = await rpc("admin_update_order", {
           p_ref_code: o.ref_code, p_name: f.get("name"), p_phone: f.get("phone"), p_ig_handle: f.get("ig"),
           p_fulfillment: f.get("fulfillment"), p_address: f.get("address"), p_sunday: f.get("sunday"),
           p_boxes: changed ? boxes : null, p_singles: changed ? singles : null, p_allow_over_cap: overCap,
+          ...(o.bulk && changed ? { p_custom_total: custom } : {}),
         });
         const row = Array.isArray(res) ? res[0] : res;
         $("add-order").hidden = true; $("add-order").innerHTML = ""; editing = null;
@@ -627,7 +682,7 @@
     $("add-order-btn").addEventListener("click", () => openAddForm());
     $("add-order").addEventListener("click", (e) => {
       if (e.target.closest("[data-ao-close]")) { $("add-order").hidden = true; $("add-order").innerHTML = ""; editing = null; return; }
-      if (e.target.closest("[data-box-add]")) { draftBoxes.push({ size: menu.boxes[0]?.size || 3, qty: {} }); redrawBoxes(); return; }
+      if (e.target.closest("[data-box-add]")) { draftBoxes.push({ size: menu.boxes[0]?.size || 3, qty: {}, count: 1 }); redrawBoxes(); return; }
       const rm = e.target.closest("[data-box-remove]");
       if (rm) { draftBoxes.splice(Number(rm.closest("[data-box]").dataset.box), 1); redrawBoxes(); return; }
       // − / + next to a number: change it by one, then let the "input" handler below do the rest
@@ -636,11 +691,11 @@
         const input = step.parentElement.querySelector("input");
         let v = Math.max(0, Math.floor(Number(input.value) || 0) + Number(step.dataset.step));
         const box = step.closest("[data-box]");
-        if (box && Number(step.dataset.step) > 0) {               // a full box takes no more cookies
+        if (box && Number(step.dataset.step) > 0 && !input.matches("[data-box-times]")) {   // a full box takes no more cookies
           const b = draftBoxes[Number(box.dataset.box)];
           if (boxCount(b) >= b.size) return;
         }
-        input.value = Math.min(v, Number(input.max) || 99);
+        input.value = Math.max(input.matches("[data-box-times]") ? 1 : 0, Math.min(v, Number(input.max) || 99));
         input.dispatchEvent(new Event("input", { bubbles: true }));
       }
     });
@@ -656,7 +711,8 @@
         line.textContent = `${n} of ${b.size} picked${n === b.size ? " ✓" : ""}`; line.classList.toggle("ao-warn", n !== b.size);
       }
       if (box && e.target.matches("[data-box-note]")) draftBoxes[Number(box.dataset.box)].gift_note = e.target.value;
-      if (e.target.matches("[data-box-qty], [data-single]")) updateDraft();
+      if (box && e.target.matches("[data-box-times]")) draftBoxes[Number(box.dataset.box)].count = Math.max(1, Math.floor(Number(e.target.value) || 1));
+      if (e.target.matches("[data-box-qty], [data-single], [data-box-times], [name=custom]")) updateDraft();
     });
     $("add-order").addEventListener("change", (e) => {
       const box = e.target.closest("[data-box]");
@@ -665,6 +721,14 @@
         return;
       }
       if (e.target.name === "sunday") updateDraft();
+      if (e.target.name === "bulk") {                 // switch bulk on/off: box counts, custom total, past Sundays
+        bulk = e.target.checked;
+        const form = $("ao-form");
+        form.sunday.innerHTML = sundayOptions(form.sunday.value);
+        form.querySelector("[data-ao-custom]").hidden = !bulk;
+        if (!bulk) draftBoxes = expandBoxes(draftBoxes).map((b) => ({ ...b, qty: { ...b.qty }, count: 1 }));   // a "×13" line becomes 13 boxes
+        redrawBoxes();
+      }
       syncAddForm();
     });
     $("add-order").addEventListener("submit", (e) => { e.preventDefault(); saveOrder(e.target); });
