@@ -139,15 +139,15 @@
 
     // ---- Drawing ------------------------------------------------------------------------
     // Boxes that are exactly alike (size, cookies, gift note) are shown once with "13 ×",
-    // so a 40-box bulk order is a few lines, not 40.
+    // so a 40-box bulk order is a few lines, not 40. Alike boxes are grouped even when
+    // they aren't next to each other (e.g. 2+1, 1+2, 2+1 ... boxes of 3).
     function groupBoxes(boxes) {
-      const groups = [];
+      const groups = new Map();                      // key -> { count, box }, in first-seen order
       for (const b of boxes) {
         const key = JSON.stringify([b.size, b.gift_note || "", b.items.map((i) => [i.slug, i.qty])]);
-        const last = groups[groups.length - 1];
-        if (last && last.key === key) last.count += 1; else groups.push({ key, count: 1, box: b });
+        if (groups.has(key)) groups.get(key).count += 1; else groups.set(key, { key, count: 1, box: b });
       }
-      return groups;
+      return [...groups.values()];
     }
     function boxesHtml(o) {
       return groupBoxes(o.boxes).map(({ count, box: b }) => `
