@@ -186,7 +186,7 @@
 
     // Cookies left to sell for the ordering Sunday, one bar per flavor on sale
     function leftCard({ ordering, orderOrders, flavors }) {
-      const per = summarize(orderOrders, flavors).perFlavor;
+      const per = summarize(orderOrders.filter((o) => !o.bulk), flavors).perFlavor;   // bulk orders don't use up the cap
       const rows = flavors.filter((f) => !f.hidden).map((f) => {
         const cap = f.weekly_cap ?? 0, taken = per[f.slug].paid + per[f.slug].pending, left = cap - taken;
         const pct = cap ? Math.min(100, Math.round((taken / cap) * 100)) : 0;
